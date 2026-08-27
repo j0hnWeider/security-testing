@@ -16,12 +16,17 @@ import { test, request, APIResponse } from "@playwright/test";
 import { createAuthenticatedClient } from "../../fixtures/auth.fixture";
 import { ApiClient } from "../../client/ApiClient";
 import { AllureHelper } from "../../utils/allure-helper";
+import { withRetry, sleep } from "../../utils/retry.helper";
 
 test.describe.serial("SEC-BOUNDARY - Boundary e Edge Cases", () => {
   let adminClient: ApiClient;
 
   test.beforeAll(async () => {
-    const auth = await createAuthenticatedClient();
+    await sleep(2000);
+    const auth = await withRetry(() => createAuthenticatedClient(), {
+      maxRetries: 3,
+      initialDelay: 3000,
+    });
     adminClient = auth.client;
   });
 
@@ -43,8 +48,6 @@ test.describe.serial("SEC-BOUNDARY - Boundary e Edge Cases", () => {
 
     const alertas: string[] = [];
 
-    // Gera uma string de ~1MB. Nao eh exatamente 1MB, mas eh suficiente pra testar.
-    // O ideal seria usar Buffer.alloc, mas assim fica mais legivel.
     const descricaoGrande = "A".repeat(1024 * 1024); // ~1MB
 
     const startTime = Date.now();
@@ -93,7 +96,6 @@ test.describe.serial("SEC-BOUNDARY - Boundary e Edge Cases", () => {
       );
     }
 
-    // Limpeza
     if (productId) {
       await adminClient.delete(`/produtos/${productId}`).catch(() => {});
     }
@@ -131,8 +133,6 @@ test.describe.serial("SEC-BOUNDARY - Boundary e Edge Cases", () => {
     ];
 
     for (const malformed of malformedPayloads) {
-      // Aqui a gente nao pode usar o ApiClient.post pq ele seta Content-Type como JSON.
-      // Vamos fazer na mao mesmo, com fetch direto.
       const tempContext = await request.newContext({
         baseURL: process.env.API_BASE_URL || "https://serverest.dev",
       });
@@ -147,7 +147,6 @@ test.describe.serial("SEC-BOUNDARY - Boundary e Edge Cases", () => {
           data: malformed.body as string,
         });
       } catch (error) {
-        // Se nem conseguiu enviar, o cliente barrou antes. Isso eh ok tbm.
         console.log(
           `[BOUNDARY] Payload '${malformed.desc}' nem foi enviado: ${error}`,
         );
@@ -164,7 +163,6 @@ test.describe.serial("SEC-BOUNDARY - Boundary e Edge Cases", () => {
 
       if (status === 201 || status === 200) {
         alertas.push(`[ALERTA] API aceitou JSON malformado: ${malformed.desc}`);
-        // Limpa se criou algo
         try {
           const json = JSON.parse(body);
           if (json._id)
@@ -176,7 +174,6 @@ test.describe.serial("SEC-BOUNDARY - Boundary e Edge Cases", () => {
         alertas.push(
           `[ALERTA] API retornou 500 com JSON malformado: ${malformed.desc}. Possivel stack trace.`,
         );
-        // Verifica se tem stack trace na resposta
         if (
           body.includes("at ") ||
           body.includes("Error:") ||
@@ -224,7 +221,6 @@ test.describe.serial("SEC-BOUNDARY - Boundary e Edge Cases", () => {
 
     const alertas: string[] = [];
 
-    // Cria um objeto aninhado de 100 niveis. Gambiarra? Sim. Mas funciona.
     let nested: Record<string, unknown> = { valor: "fim" };
     for (let i = 0; i < 100; i++) {
       nested = { filho: nested };
@@ -236,7 +232,7 @@ test.describe.serial("SEC-BOUNDARY - Boundary e Edge Cases", () => {
       preco: 100,
       descricao: "Teste de profundidade",
       quantidade: 10,
-      metadata: nested, // aqui vai o objeto de 100 niveis
+      metadata: nested,
     });
     const elapsed = Date.now() - startTime;
 
@@ -306,7 +302,6 @@ test.describe.serial("SEC-BOUNDARY - Boundary e Edge Cases", () => {
 
     const alertas: string[] = [];
 
-    // Faz na mao pq o ApiClient sempre seta Content-Type: application/json
     const tempContext = await request.newContext({
       baseURL: process.env.API_BASE_URL || "https://serverest.dev",
     });
@@ -495,7 +490,6 @@ test.describe.serial("SEC-BOUNDARY - Boundary e Edge Cases", () => {
         const body = await response.json();
         userId = body._id || null;
 
-        // Verifica se o nome foi armazenado corretamente
         if (userId) {
           const getResp = await adminClient.get(`/usuarios/${userId}`);
           if (getResp.status() === 200) {

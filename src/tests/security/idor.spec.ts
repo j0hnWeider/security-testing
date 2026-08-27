@@ -20,6 +20,7 @@ import {
 } from "../../fixtures/auth.fixture";
 import { ApiClient } from "../../client/ApiClient";
 import { AllureHelper } from "../../utils/allure-helper";
+import { withRetry, sleep } from "../../utils/retry.helper";
 
 test.describe.serial("SEC-IDOR - Insecure Direct Object References", () => {
   let adminClient: ApiClient;
@@ -30,17 +31,17 @@ test.describe.serial("SEC-IDOR - Insecure Direct Object References", () => {
   let adminProductId: string;
 
   test.beforeAll(async () => {
-    // Cria admin e usuário comum autenticados
-    const auth = await createAuthenticatedClient();
+    await sleep(2000);
+    const auth = await withRetry(() => createAuthenticatedClient(), {
+      maxRetries: 3,
+      initialDelay: 3000,
+    });
     adminClient = auth.client;
 
-    // Cria usuário comum - vai ser nossa "vítima" e também o atacante nos testes
     const common = await createCommonUser();
     commonClient = common.client;
     commonApiContext = common.apiContext;
 
-    // Cria um produto do admin pra testar IDOR em recursos diferentes de usuário
-    // Se der 503, tenta de novo (gambiarra básica pra API instável)
     let tentativas = 0;
     while (tentativas < 3) {
       const prodResponse = await adminClient.post("/produtos", {
@@ -58,18 +59,11 @@ test.describe.serial("SEC-IDOR - Insecure Direct Object References", () => {
       await new Promise((r) => setTimeout(r, 1000));
     }
 
-    // Pega os IDs dos usuários - isso aqui é uma gambiarra porque a API não
-    // expõe o ID do usuário logado diretamente. O ideal seria um endpoint /me,
-    // mas como não tem, o admin lista todo mundo e a gente filtra por email.
-    // Funciona, mas é feio. Não mexer se não precisar.
     const listResponse = await adminClient.get("/usuarios");
     if (listResponse.status() === 200) {
       const body = await listResponse.json();
-      // A API às vezes retorna { usuarios: [...] }, às vezes array direto
       const usuarios = body.usuarios || body;
       if (Array.isArray(usuarios)) {
-        // Procura o admin e o comum pelos emails que a fixture criou
-        // Sei que podia ter guardado na criação, mas a fixture não retorna ID
         const adminUser = usuarios.find((u: any) => u.email === auth.email);
         const commonUser = usuarios.find((u: any) => u.email === common.email);
         if (adminUser) adminUserId = adminUser._id;
@@ -77,7 +71,6 @@ test.describe.serial("SEC-IDOR - Insecure Direct Object References", () => {
       }
     }
 
-    // Se não achou os IDs, não tem muito o que fazer - os testes vão logar warning
     if (!adminUserId || !commonUserId) {
       console.warn(
         "[IDOR] Não foi possível obter IDs dos usuários. Alguns testes podem ser pulados.",
@@ -86,7 +79,6 @@ test.describe.serial("SEC-IDOR - Insecure Direct Object References", () => {
   });
 
   test.afterAll(async () => {
-    // Limpa o produto criado, se existir
     if (adminProductId) {
       await adminClient.delete(`/produtos/${adminProductId}`).catch(() => {});
     }
@@ -95,9 +87,6 @@ test.describe.serial("SEC-IDOR - Insecure Direct Object References", () => {
     }
   });
 
-  // ------------------------------------------------------------------
-  // SEC-IDOR-01: Acessar dados de outro usuário
-  // ------------------------------------------------------------------
   test("SEC-IDOR-01: Usuário comum não deve acessar dados de outro usuário", async () => {
     const descricaoBase =
       "Tenta acessar os dados do admin usando o token do usuário comum. " +
@@ -113,13 +102,11 @@ test.describe.serial("SEC-IDOR - Insecure Direct Object References", () => {
 
     const alertas: string[] = [];
 
-    // Se não temos o ID do admin, não dá pra testar - vida que segue
     if (!adminUserId) {
       console.warn("[IDOR] adminUserId não disponível. Pulando teste.");
       return;
     }
 
-    // Usuário comum tentando acessar GET /usuarios/<id_do_admin>
     const response: APIResponse = await commonClient.get(
       `/usuarios/${adminUserId}`,
     );
@@ -137,14 +124,12 @@ test.describe.serial("SEC-IDOR - Insecure Direct Object References", () => {
       "application/json",
     );
 
-    // Se voltou 200, é vulnerabilidade real. Se 403, tá safe.
     if (response.status() === 200) {
       alertas.push(
         "[ALERTA CRITICO] Usuário comum acessou dados do admin - IDOR confirmado",
       );
       console.log("[IDOR] VULNERABILIDADE: comum leu dados do admin");
     } else if (response.status() === 401) {
-      // 401 pode ser token expirado ou mal formatado - mas não é IDOR
       console.log("[IDOR] Retornou 401 - token pode ter expirado, não é IDOR.");
     } else if (response.status() !== 403) {
       alertas.push(
@@ -155,13 +140,10 @@ test.describe.serial("SEC-IDOR - Insecure Direct Object References", () => {
     if (alertas.length > 0) {
       AllureHelper.addDescription(descricaoBase + " | " + alertas.join(" | "));
     } else {
-      expect(response.status()).toBe(403); // Se não teve alerta, espera 403
+      expect(response.status()).toBe(403);
     }
   });
 
-  // ------------------------------------------------------------------
-  // SEC-IDOR-02: Editar dados de outro usuário
-  // ------------------------------------------------------------------
   test("SEC-IDOR-02: Usuário comum não deve editar dados de outro usuário", async () => {
     const descricaoBase =
       "Tenta fazer PUT nos dados do admin logado como usuário comum. " +
@@ -181,14 +163,13 @@ test.describe.serial("SEC-IDOR - Insecure Direct Object References", () => {
       return;
     }
 
-    // Tenta editar o nome do admin - payload simples mas suficiente pra testar
     const response: APIResponse = await commonClient.put(
       `/usuarios/${adminUserId}`,
       {
         nome: "Hackeado pelo usuário comum",
         email: "hackeado@idor.com",
         password: "senha123",
-        administrador: "true", // já aproveita e tenta escalar privilégio
+        administrador: "true",
       },
     );
 
@@ -223,9 +204,6 @@ test.describe.serial("SEC-IDOR - Insecure Direct Object References", () => {
     }
   });
 
-  // ------------------------------------------------------------------
-  // SEC-IDOR-03: Deletar outro usuário
-  // ------------------------------------------------------------------
   test("SEC-IDOR-03: Usuário comum não deve deletar outro usuário", async () => {
     const descricaoBase =
       "Tenta deletar o admin via DELETE /usuarios/<id_do_admin> com token de comum. " +
@@ -245,8 +223,6 @@ test.describe.serial("SEC-IDOR - Insecure Direct Object References", () => {
       return;
     }
 
-    // CUIDADO: se a API tiver IDOR real, esse teste DELETA o admin de verdade.
-    // Não tem rollback. Mas como a fixture recria a cada execução, tá ok.
     const response: APIResponse = await commonClient.delete(
       `/usuarios/${adminUserId}`,
     );
@@ -282,9 +258,6 @@ test.describe.serial("SEC-IDOR - Insecure Direct Object References", () => {
     }
   });
 
-  // ------------------------------------------------------------------
-  // SEC-IDOR-04: Listar todos os usuários (enumeração)
-  // ------------------------------------------------------------------
   test("SEC-IDOR-04: Usuário comum não deve listar todos os usuários", async () => {
     const descricaoBase =
       "Tenta listar todos os usuários (GET /usuarios) com token de comum. " +
@@ -318,7 +291,6 @@ test.describe.serial("SEC-IDOR - Insecure Direct Object References", () => {
       "application/json",
     );
 
-    // Se retornou 200 e tem mais de 1 usuário, o comum tá vendo todo mundo
     if (
       response.status() === 200 &&
       Array.isArray(usuarios) &&
@@ -335,7 +307,6 @@ test.describe.serial("SEC-IDOR - Insecure Direct Object References", () => {
       Array.isArray(usuarios) &&
       usuarios.length <= 1
     ) {
-      // Pode ser que a API filtre e mostre só o próprio - não é ideal mas é aceitável
       console.log(
         "[IDOR] Comum só vê o próprio usuário - ok, mas ideal seria 403.",
       );
@@ -348,14 +319,10 @@ test.describe.serial("SEC-IDOR - Insecure Direct Object References", () => {
     if (alertas.length > 0) {
       AllureHelper.addDescription(descricaoBase + " | " + alertas.join(" | "));
     } else {
-      // Só dá expect se não houve vazamento
       expect([403, 200]).toContain(response.status());
     }
   });
 
-  // ------------------------------------------------------------------
-  // SEC-IDOR-05: Deletar produto do admin
-  // ------------------------------------------------------------------
   test("SEC-IDOR-05: Usuário comum não deve deletar produto do admin", async () => {
     const descricaoBase =
       "Tenta deletar um produto criado pelo admin usando token de comum. " +
@@ -397,7 +364,6 @@ test.describe.serial("SEC-IDOR - Insecure Direct Object References", () => {
         "[ALERTA CRITICO] Usuário comum deletou produto do admin - IDOR confirmado",
       );
       console.log("[IDOR] VULNERABILIDADE: comum deletou produto do admin");
-      // Se deletou, perdemos o produto - mas já tinha limpado no afterAll
     } else if (response.status() !== 403 && response.status() !== 401) {
       alertas.push(
         `[ALERTA] Status inesperado ao deletar produto: ${response.status()}`,
@@ -411,9 +377,6 @@ test.describe.serial("SEC-IDOR - Insecure Direct Object References", () => {
     }
   });
 
-  // ------------------------------------------------------------------
-  // SEC-IDOR-06: Acessar carrinho de outro usuário
-  // ------------------------------------------------------------------
   test("SEC-IDOR-06: Usuário comum não deve acessar carrinho de outro usuário", async () => {
     const descricaoBase =
       "Tenta listar os carrinhos (GET /carrinhos) com token de comum. " +
@@ -448,14 +411,11 @@ test.describe.serial("SEC-IDOR - Insecure Direct Object References", () => {
       "application/json",
     );
 
-    // Se retornou carrinhos que não são do usuário comum, é IDOR
     if (
       response.status() === 200 &&
       Array.isArray(carrinhos) &&
       carrinhos.length > 0
     ) {
-      // Verifica se pelo menos um carrinho pertence a outro usuário
-      // Gambiarra: compara o idUsuario do carrinho com o commonUserId
       const carrinhoDeOutro = carrinhos.some(
         (c: any) => c.idUsuario && c.idUsuario !== commonUserId,
       );
@@ -476,7 +436,6 @@ test.describe.serial("SEC-IDOR - Insecure Direct Object References", () => {
     if (alertas.length > 0) {
       AllureHelper.addDescription(descricaoBase + " | " + alertas.join(" | "));
     } else {
-      // Tá safe
       expect([200, 403]).toContain(response.status());
     }
   });

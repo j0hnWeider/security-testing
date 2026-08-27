@@ -12,12 +12,17 @@ import { createAuthenticatedClient } from "../../fixtures/auth.fixture";
 import { ApiClient } from "../../client/ApiClient";
 import { AllureHelper } from "../../utils/allure-helper";
 import { SecurityReporter } from "../../utils/security-reporter";
+import { withRetry, sleep } from "../../utils/retry.helper";
 
 test.describe.serial("SEC-CMD - Injeção de Comandos", () => {
   let adminClient: ApiClient;
 
   test.beforeAll(async () => {
-    const auth = await createAuthenticatedClient();
+    await sleep(2000);
+    const auth = await withRetry(() => createAuthenticatedClient(), {
+      maxRetries: 3,
+      initialDelay: 3000,
+    });
     adminClient = auth.client;
   });
 
@@ -58,7 +63,6 @@ test.describe.serial("SEC-CMD - Injeção de Comandos", () => {
 
     const reporter = new SecurityReporter();
 
-    // endpoints que podem ser vulneraveis a command injection
     const endpoints = [
       "/produtos?filename=",
       "/usuarios?export=",
@@ -66,7 +70,6 @@ test.describe.serial("SEC-CMD - Injeção de Comandos", () => {
       "/logs?file=",
     ];
 
-    // sinais de que o comando foi executado
     const successIndicators = [
       "root:",
       "bin:",
@@ -186,7 +189,6 @@ test.describe.serial("SEC-CMD - Injeção de Comandos", () => {
 
       const response: APIResponse = await adminClient.get(fullUrl);
 
-      // se retornou 200 com o comando executado, é problema
       if (response.status() === 200) {
         const body = await response.text();
         if (

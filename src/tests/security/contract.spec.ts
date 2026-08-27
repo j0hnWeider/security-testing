@@ -18,25 +18,26 @@ import { test, expect, APIResponse } from "@playwright/test";
 import { createAuthenticatedClient } from "../../fixtures/auth.fixture";
 import { ApiClient } from "../../client/ApiClient";
 import { AllureHelper } from "../../utils/allure-helper";
+import { withRetry, sleep } from "../../utils/retry.helper";
 
 test.describe.serial("SEC-CONTRACT - Testes de Contrato", () => {
   let adminClient: ApiClient;
 
   test.beforeAll(async () => {
-    const auth = await createAuthenticatedClient();
+    await sleep(2000);
+    const auth = await withRetry(() => createAuthenticatedClient(), {
+      maxRetries: 3,
+      initialDelay: 3000,
+    });
     adminClient = auth.client;
   });
 
-  /**
-   * Schema esperado para um usuario.
-   * Nem todo campo eh obrigatorio, mas esses aqui sao os minimos.
-   */
   const schemaUsuario = {
     _id: "string",
     nome: "string",
     email: "string",
     password: "string",
-    administrador: "string", // a API retorna "true"/"false" como string
+    administrador: "string",
   };
 
   const schemaProduto = {
@@ -47,9 +48,6 @@ test.describe.serial("SEC-CONTRACT - Testes de Contrato", () => {
     quantidade: "number",
   };
 
-  // ------------------------------------------------------------------
-  // SEC-CONTRACT-01: Schema de GET /usuarios (lista)
-  // ------------------------------------------------------------------
   test("SEC-CONTRACT-01: GET /usuarios deve retornar lista com schema correto", async () => {
     const descBase =
       "Valida se a listagem de usuarios retorna um array e cada item " +
@@ -65,20 +63,17 @@ test.describe.serial("SEC-CONTRACT - Testes de Contrato", () => {
     const alertas: string[] = [];
     const response: APIResponse = await adminClient.get("/usuarios");
 
-    // Contrato 1: status code
     if (response.status() !== 200) {
       alertas.push(
         `[ALERTA] GET /usuarios retornou ${response.status()}, esperado 200`,
       );
     }
 
-    // Contrato 2: Content-Type
     const contentType = response.headers()["content-type"] || "";
     if (!contentType.includes("application/json")) {
       alertas.push(`[ALERTA] Content-Type inesperado: ${contentType}`);
     }
 
-    // Contrato 3: schema do body
     const body = await response.json().catch(() => null);
     if (!body) {
       alertas.push("[ALERTA] Resposta nao eh JSON valido");
@@ -136,9 +131,6 @@ test.describe.serial("SEC-CONTRACT - Testes de Contrato", () => {
     expect(response.status()).toBe(200);
   });
 
-  // ------------------------------------------------------------------
-  // SEC-CONTRACT-02: Schema de GET /produtos (lista)
-  // ------------------------------------------------------------------
   test("SEC-CONTRACT-02: GET /produtos deve retornar lista com schema correto", async () => {
     const descBase =
       "Valida se a listagem de produtos retorna um array e cada item " +
@@ -210,9 +202,6 @@ test.describe.serial("SEC-CONTRACT - Testes de Contrato", () => {
     expect(response.status()).toBe(200);
   });
 
-  // ------------------------------------------------------------------
-  // SEC-CONTRACT-03: POST /usuarios deve retornar 201 e body com _id
-  // ------------------------------------------------------------------
   test("SEC-CONTRACT-03: POST /usuarios deve retornar 201 e mensagem de sucesso", async () => {
     const descBase =
       "Valida o contrato de criacao de usuario: status 201, body com _id " +
@@ -266,16 +255,12 @@ test.describe.serial("SEC-CONTRACT - Testes de Contrato", () => {
     expect(response.status()).toBe(201);
     expect(body?._id).toBeDefined();
 
-    // Limpeza
     if (body?._id) {
       await adminClient.delete(`/usuarios/${body._id}`).catch(() => {});
     }
   });
 
-  // ------------------------------------------------------------------
-  // SEC-CONTRACT-04: Endpoints nao existentes devem retornar 404
-  // ------------------------------------------------------------------
-  test("SEC-CONTRACT-04: Endpoints inexistentes devem retornar 404", async () => {
+  test("SEC-CONTRACT-04: Endpoints nao existentes devem retornar 404", async () => {
     const descBase =
       "Valida se a API retorna 404 para rotas que nao existem. " +
       "Isso aqui eh basico de REST, mas ja vi API retornando 500 ou 200 com HTML.";
