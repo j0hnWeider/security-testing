@@ -161,19 +161,24 @@ jobs:
           merge-multiple: true
           path: allure-results/
 
+      - name: Download Previous Allure Report (for history)
+        uses: actions/download-artifact@v4
+        with:
+          name: allure-report
+          path: previous-allure-report/
+        continue-on-error: true
+
       - name: Restore Allure History
         run: |
-          echo "Restaurando historico do Allure..."
-          curl -s -L https://j0hnweider.github.io/security-testing/history/history.json -o allure-results/history.json 2>/dev/null || echo "Nenhum history.json remoto encontrado."
-          curl -s -L https://j0hnweider.github.io/security-testing/history/history-trend.json -o allure-results/history-trend.json 2>/dev/null || echo "Nenhum history-trend.json remoto encontrado."
-
-          if [ ! -f allure-results/history.json ]; then
-            echo '{"statistic":{"failed":0,"broken":0,"skipped":0,"passed":0,"unknown":0,"total":0},"items":[]}' > allure-results/history.json
-            echo "history.json inicial criado."
-          fi
-          if [ ! -f allure-results/history-trend.json ]; then
-            echo '[]' > allure-results/history-trend.json
-            echo "history-trend.json inicial criado."
+          if [ -d "previous-allure-report/history" ]; then
+            echo "Restaurando historico do relatorio anterior..."
+            cp -r previous-allure-report/history allure-results/ || true
+            cp -r previous-allure-report/widgets allure-results/ || true
+          else
+            echo "Nenhum historico anterior encontrado. Criando novo..."
+            mkdir -p allure-results/history
+            echo '{"statistic":{"failed":0,"broken":0,"skipped":0,"passed":0,"unknown":0,"total":0},"items":[]}' > allure-results/history/history.json
+            echo '[]' > allure-results/history/history-trend.json
           fi
         continue-on-error: true
 
