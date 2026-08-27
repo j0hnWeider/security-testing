@@ -14,6 +14,8 @@ import {
 } from "../fixtures/auth.fixture";
 import { ApiClient } from "../client/ApiClient";
 import { AllureHelper } from "../utils/allure-helper";
+import { SecurityReporter } from "../utils/security-reporter";
+import { withRetry, sleep } from "../utils/retry.helper";
 import { request, APIResponse, APIRequestContext } from "@playwright/test";
 
 test.describe("SEC-AUTH - Testes de Autenticação e Autorização", () => {
@@ -47,6 +49,8 @@ test.describe("SEC-AUTH - Testes de Autenticação e Autorização", () => {
     AllureHelper.addFeature("Segurança - Autenticação");
     AllureHelper.addStory("Força Bruta");
 
+    const reporter = new SecurityReporter();
+
     const invalidCredentials = [
       { email: adminEmail, password: "wrong1" },
       { email: adminEmail, password: "wrong2" },
@@ -62,7 +66,6 @@ test.describe("SEC-AUTH - Testes de Autenticação e Autorização", () => {
 
     let blocked = false;
     let lastStatus = 0;
-    const alertas: string[] = [];
 
     for (let i = 0; i < invalidCredentials.length; i++) {
       const cred = invalidCredentials[i];
@@ -110,17 +113,33 @@ test.describe("SEC-AUTH - Testes de Autenticação e Autorização", () => {
     );
 
     if (!blocked) {
-      alertas.push(
-        "[ALERTA] API não bloqueia múltiplas tentativas de login (rate limiting não identificado)",
+      reporter.critical(
+        "API não bloqueia múltiplas tentativas de login (rate limiting não identificado)",
+        "Rate Limiting",
+        { tentativas: invalidCredentials.length },
       );
       console.warn(
         "⚠️ API não bloqueia múltiplas tentativas de login (rate limiting não identificado)",
       );
+    } else {
+      reporter.info(
+        "Rate limiting detectado no endpoint de login",
+        "Rate Limiting",
+      );
     }
 
-    if (alertas.length > 0) {
-      AllureHelper.addDescription(descricaoBase + " | " + alertas.join(" | "));
+    reporter.attachToAllure("SEC-AUTH-01");
+
+    const report = reporter.getReport();
+    if (report.summary.critical > 0) {
+      AllureHelper.addDescription(
+        descricaoBase + " | " + report.alerts.map((a) => a.message).join(" | "),
+      );
     }
+
+    // esse teste nao falha se nao tiver rate limiting, só reporta
+    // mas se quiser que falhe, descomenta a linha abaixo
+    // expect(blocked).toBe(true);
   });
 
   test("SEC-AUTH-02: Usuário comum não deve criar produtos (403 Forbidden)", async () => {
@@ -135,6 +154,8 @@ test.describe("SEC-AUTH - Testes de Autenticação e Autorização", () => {
     AllureHelper.addTestCaseId("SEC-AUTH-02");
     AllureHelper.addFeature("Segurança - Autorização");
     AllureHelper.addStory("RBAC - Controle de Acesso");
+
+    const reporter = new SecurityReporter();
 
     let commonUser = await createCommonUser().catch(() => null);
 
@@ -166,7 +187,6 @@ test.describe("SEC-AUTH - Testes de Autenticação e Autorização", () => {
       };
     }
 
-    const alertas: string[] = [];
     const response: APIResponse = await commonUser.client.post("/produtos", {
       nome: "Produto Teste - Acesso Negado",
       preco: 100,
@@ -185,13 +205,25 @@ test.describe("SEC-AUTH - Testes de Autenticação e Autorização", () => {
     );
 
     if (response.status() !== 403) {
-      alertas.push(
-        `[ALERTA] Usuário comum criou produto - status ${response.status()} em vez de 403`,
+      reporter.critical(
+        `Usuário comum criou produto - status ${response.status()} em vez de 403`,
+        "RBAC",
+        { status: response.status() },
+      );
+    } else {
+      reporter.info(
+        "Usuário comum bloqueado ao criar produto (403) - OK",
+        "RBAC",
       );
     }
 
-    if (alertas.length > 0) {
-      AllureHelper.addDescription(descricaoBase + " | " + alertas.join(" | "));
+    reporter.attachToAllure("SEC-AUTH-02");
+
+    const report = reporter.getReport();
+    if (report.summary.critical > 0) {
+      AllureHelper.addDescription(
+        descricaoBase + " | " + report.alerts.map((a) => a.message).join(" | "),
+      );
     }
 
     expect(response.status()).toBe(403);
@@ -209,6 +241,8 @@ test.describe("SEC-AUTH - Testes de Autenticação e Autorização", () => {
     AllureHelper.addTestCaseId("SEC-AUTH-03");
     AllureHelper.addFeature("Segurança - Autenticação");
     AllureHelper.addStory("Token Inválido");
+
+    const reporter = new SecurityReporter();
 
     const invalidTokens: (string | undefined)[] = [
       "Bearer invalid_token_12345",
@@ -268,9 +302,24 @@ test.describe("SEC-AUTH - Testes de Autenticação e Autorização", () => {
     }
 
     if (tokensAceitos.length > 0) {
+      reporter.critical(
+        `${tokensAceitos.length} tokens inválidos aceitos pela API`,
+        "Token Validation",
+        { tokensAceitos },
+      );
+    } else {
+      reporter.info(
+        "Todos os tokens inválidos foram rejeitados - OK",
+        "Token Validation",
+      );
+    }
+
+    reporter.attachToAllure("SEC-AUTH-03");
+
+    const report = reporter.getReport();
+    if (report.summary.critical > 0) {
       AllureHelper.addDescription(
-        descricaoBase +
-          ` | [ALERTA] ${tokensAceitos.length} tokens inválidos aceitos pela API`,
+        descricaoBase + " | " + report.alerts.map((a) => a.message).join(" | "),
       );
     }
   });
@@ -287,6 +336,8 @@ test.describe("SEC-AUTH - Testes de Autenticação e Autorização", () => {
     AllureHelper.addFeature("Segurança - Autenticação");
     AllureHelper.addStory("Acesso sem Autenticação");
 
+    const reporter = new SecurityReporter();
+
     const tempApiContext = await request.newContext({
       baseURL: process.env.API_BASE_URL || "https://serverest.dev",
     });
@@ -295,7 +346,6 @@ test.describe("SEC-AUTH - Testes de Autenticação e Autorização", () => {
       process.env.API_BASE_URL || "https://serverest.dev",
     );
 
-    const alertas: string[] = [];
     const response: APIResponse = await tempClient.post(
       "/produtos",
       {
@@ -316,13 +366,22 @@ test.describe("SEC-AUTH - Testes de Autenticação e Autorização", () => {
     }
 
     if (response.status() !== 401) {
-      alertas.push(
-        `[ALERTA] Acesso sem token retornou ${response.status()} em vez de 401`,
+      reporter.critical(
+        `Acesso sem token retornou ${response.status()} em vez de 401`,
+        "Authentication",
+        { status: response.status() },
       );
+    } else {
+      reporter.info("Acesso sem token bloqueado (401) - OK", "Authentication");
     }
 
-    if (alertas.length > 0) {
-      AllureHelper.addDescription(descricaoBase + " | " + alertas.join(" | "));
+    reporter.attachToAllure("SEC-AUTH-04");
+
+    const report = reporter.getReport();
+    if (report.summary.critical > 0) {
+      AllureHelper.addDescription(
+        descricaoBase + " | " + report.alerts.map((a) => a.message).join(" | "),
+      );
     }
 
     expect(response.status()).toBe(401);
@@ -341,6 +400,8 @@ test.describe("SEC-AUTH - Testes de Autenticação e Autorização", () => {
     AllureHelper.addFeature("Segurança - Autenticação");
     AllureHelper.addStory("Prevenção de User Enumeration");
 
+    const reporter = new SecurityReporter();
+
     const tempApiContext = await request.newContext({
       baseURL: process.env.API_BASE_URL || "https://serverest.dev",
     });
@@ -348,8 +409,6 @@ test.describe("SEC-AUTH - Testes de Autenticação e Autorização", () => {
       tempApiContext,
       process.env.API_BASE_URL || "https://serverest.dev",
     );
-
-    const alertas: string[] = [];
 
     try {
       await tempClient.login("inexistente_123456@teste.com", "qualquersenha");
@@ -367,8 +426,10 @@ test.describe("SEC-AUTH - Testes de Autenticação e Autorização", () => {
       }
 
       if (![400, 401].includes(status)) {
-        alertas.push(
-          `[ALERTA] Login inexistente retornou status inesperado: ${status}`,
+        reporter.medium(
+          `Login inexistente retornou status inesperado: ${status}`,
+          "User Enumeration",
+          { status },
         );
       }
 
@@ -378,9 +439,13 @@ test.describe("SEC-AUTH - Testes de Autenticação e Autorização", () => {
           err.message.includes("not found") ||
           err.message.includes("inexistente")
         ) {
-          alertas.push(
-            "[ALERTA] Mensagem de erro revela inexistência do usuário (user enumeration)",
+          reporter.critical(
+            "Mensagem de erro revela inexistência do usuário (user enumeration)",
+            "User Enumeration",
+            { message: err.message },
           );
+        } else {
+          reporter.info("Mensagem de erro genérica - OK", "User Enumeration");
         }
       }
 
@@ -394,8 +459,13 @@ test.describe("SEC-AUTH - Testes de Autenticação e Autorização", () => {
       await tempApiContext.dispose();
     }
 
-    if (alertas.length > 0) {
-      AllureHelper.addDescription(descricaoBase + " | " + alertas.join(" | "));
+    reporter.attachToAllure("SEC-AUTH-05");
+
+    const report = reporter.getReport();
+    if (report.summary.critical > 0) {
+      AllureHelper.addDescription(
+        descricaoBase + " | " + report.alerts.map((a) => a.message).join(" | "),
+      );
     }
   });
 
@@ -411,40 +481,37 @@ test.describe("SEC-AUTH - Testes de Autenticação e Autorização", () => {
     AllureHelper.addFeature("Segurança - Autorização");
     AllureHelper.addStory("Escalação de Privilégio Horizontal");
 
+    const reporter = new SecurityReporter();
+
     const uniqueId = Date.now();
     const productName = `Produto do Admin ${uniqueId}`;
 
     let productId: string = "";
-    let createAttempts = 0;
-    const maxAttempts = 3;
 
-    while (createAttempts < maxAttempts) {
-      createAttempts++;
-      const createResponse = await adminClient.post("/produtos", {
-        nome: productName,
-        preco: 150,
-        descricao: "Propriedade do Admin",
-        quantidade: 10,
-      });
+    // usando withRetry aqui - bem mais limpo que o while manual
+    try {
+      const createResponse = await withRetry(
+        () =>
+          adminClient.post("/produtos", {
+            nome: productName,
+            preco: 150,
+            descricao: "Propriedade do Admin",
+            quantidade: 10,
+          }),
+        { maxRetries: 3, retryableStatuses: [503] },
+      );
 
       if (createResponse.status() === 201) {
         productId = (await createResponse.json())._id;
-        break;
-      } else if (createResponse.status() === 503) {
-        console.warn(
-          `⚠️ Servidor indisponível (503). Tentativa ${createAttempts}/${maxAttempts}. Aguardando...`,
-        );
-        if (createAttempts === maxAttempts) {
-          throw new Error(
-            `Falha ao criar produto após ${maxAttempts} tentativas devido a 503 (Service Unavailable).`,
-          );
-        }
-        await new Promise((resolve) => setTimeout(resolve, 2000));
       } else {
         throw new Error(
           `Falha ao criar produto: ${createResponse.status()} - ${await createResponse.text()}`,
         );
       }
+    } catch (error: unknown) {
+      throw new Error(
+        `Falha ao criar produto após tentativas: ${(error as Error).message}`,
+      );
     }
 
     if (!productId) {
@@ -473,7 +540,6 @@ test.describe("SEC-AUTH - Testes de Autenticação e Autorização", () => {
 
     await commonClient.login(commonEmail, commonPassword);
 
-    const alertas: string[] = [];
     const response: APIResponse = await commonClient.put(
       `/produtos/${productId}`,
       {
@@ -503,13 +569,25 @@ test.describe("SEC-AUTH - Testes de Autenticação e Autorização", () => {
     }
 
     if (response.status() !== 403) {
-      alertas.push(
-        `[ALERTA] Usuário comum editou produto do admin - status ${response.status()} em vez de 403`,
+      reporter.critical(
+        `Usuário comum editou produto do admin - status ${response.status()} em vez de 403`,
+        "Horizontal Privilege",
+        { status: response.status() },
+      );
+    } else {
+      reporter.info(
+        "Usuário comum bloqueado ao editar produto do admin (403) - OK",
+        "Horizontal Privilege",
       );
     }
 
-    if (alertas.length > 0) {
-      AllureHelper.addDescription(descricaoBase + " | " + alertas.join(" | "));
+    reporter.attachToAllure("SEC-AUTH-06");
+
+    const report = reporter.getReport();
+    if (report.summary.critical > 0) {
+      AllureHelper.addDescription(
+        descricaoBase + " | " + report.alerts.map((a) => a.message).join(" | "),
+      );
     }
 
     expect(response.status()).toBe(403);
@@ -530,6 +608,8 @@ test.describe("SEC-AUTH - Testes de Autenticação e Autorização", () => {
     AllureHelper.addFeature("Segurança - Autenticação");
     AllureHelper.addStory("Timing Attack");
 
+    const reporter = new SecurityReporter();
+
     const tempApiContext = await request.newContext({
       baseURL: process.env.API_BASE_URL || "https://serverest.dev",
     });
@@ -548,7 +628,6 @@ test.describe("SEC-AUTH - Testes de Autenticação e Autorização", () => {
     ];
 
     const tempos: { email: string; tipo: string; tempo: number }[] = [];
-    const alertas: string[] = [];
 
     for (const item of emails) {
       const start = Date.now();
@@ -598,8 +677,10 @@ test.describe("SEC-AUTH - Testes de Autenticação e Autorização", () => {
     );
 
     if (diferenca > 200) {
-      alertas.push(
-        `[ALERTA] Possível timing attack - diferença de ${diferenca.toFixed(2)}ms entre existente e inexistente`,
+      reporter.critical(
+        `Possível timing attack - diferença de ${diferenca.toFixed(2)}ms entre existente e inexistente`,
+        "Timing Attack",
+        { mediaExistente, mediaInexistente, diferenca },
       );
       console.log(
         `[ALERTA] Possível timing attack detectado - diferença de ${diferenca.toFixed(2)}ms`,
@@ -623,11 +704,20 @@ test.describe("SEC-AUTH - Testes de Autenticação e Autorização", () => {
         "application/json",
       );
     } else {
+      reporter.info(
+        "Sem indícios significativos de timing attack",
+        "Timing Attack",
+      );
       console.log(`[INFO] Sem indícios significativos de timing attack.`);
     }
 
-    if (alertas.length > 0) {
-      AllureHelper.addDescription(descricaoBase + " | " + alertas.join(" | "));
+    reporter.attachToAllure("SEC-AUTH-07");
+
+    const report = reporter.getReport();
+    if (report.summary.critical > 0) {
+      AllureHelper.addDescription(
+        descricaoBase + " | " + report.alerts.map((a) => a.message).join(" | "),
+      );
     }
   });
 
@@ -642,6 +732,8 @@ test.describe("SEC-AUTH - Testes de Autenticação e Autorização", () => {
     AllureHelper.addTestCaseId("SEC-AUTH-08");
     AllureHelper.addFeature("Segurança - Engenharia Social");
     AllureHelper.addStory("Cadastro com Domínios Suspeitos");
+
+    const reporter = new SecurityReporter();
 
     const dominiosSuspeitos = [
       { dominio: "mailinator.com", descricao: "Domínio temporário conhecido" },
@@ -661,8 +753,6 @@ test.describe("SEC-AUTH - Testes de Autenticação e Autorização", () => {
       status: number;
       mensagem: string;
     }> = [];
-
-    const alertas: string[] = [];
 
     for (const item of dominiosSuspeitos) {
       const email = `usuario_${Date.now()}_${Math.random().toString(36).substring(7)}@${item.dominio}`;
@@ -715,8 +805,10 @@ test.describe("SEC-AUTH - Testes de Autenticação e Autorização", () => {
 
     if (permitidos.length > 0) {
       const dominios = permitidos.map((r) => r.dominio).join(", ");
-      alertas.push(
-        `[ALERTA] ${permitidos.length} domínios suspeitos permitidos: ${dominios}`,
+      reporter.critical(
+        `${permitidos.length} domínios suspeitos permitidos: ${dominios}`,
+        "Social Engineering",
+        { dominiosPermitidos: permitidos },
       );
       console.log(
         `[ALERTA] ${permitidos.length} domínios suspeitos foram permitidos`,
@@ -739,11 +831,20 @@ test.describe("SEC-AUTH - Testes de Autenticação e Autorização", () => {
         "application/json",
       );
     } else {
+      reporter.info(
+        "Nenhum domínio suspeito foi permitido - OK",
+        "Social Engineering",
+      );
       console.log(`[INFO] Nenhum domínio suspeito foi permitido.`);
     }
 
-    if (alertas.length > 0) {
-      AllureHelper.addDescription(descricaoBase + " | " + alertas.join(" | "));
+    reporter.attachToAllure("SEC-AUTH-08");
+
+    const report = reporter.getReport();
+    if (report.summary.critical > 0) {
+      AllureHelper.addDescription(
+        descricaoBase + " | " + report.alerts.map((a) => a.message).join(" | "),
+      );
     }
   });
 });
