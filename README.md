@@ -104,6 +104,8 @@ O relatório completo do Allure é publicado automaticamente no GitHub Pages ap�
 ---
 
 ## Estrutura de código
+
+```text
 security-testing/
 ├── .github/workflows/ # Pipeline CI/CD e deploy no Pages
 ├── config/allure/ # Categorias personalizadas do Allure
@@ -120,8 +122,7 @@ security-testing/
 ├── package.json
 ├── resultados.md # Dashboard de maturidade de segurança
 └── README.md
-
-text
+```
 
 ---
 
@@ -131,32 +132,63 @@ text
 |-----------|--------|
 | **A01:2021 - Broken Access Control** | RBAC, IDOR, Mass Assignment |
 | **A02:2021 - Cryptographic Failures** | Senha, JWT, Política de senha, HTTPS |
-| **A03:2021 - Injection** | SQLi, XSS, Path Traversal, NoSQLi |
+| **A03:2021 - Injection** | SQLi, XSS, Path Traversal, NoSQLi, Command Injection |
 | **A04:2021 - Insecure Design** | Rate Limiting, Race Condition |
 | **A05:2021 - Security Misconfiguration** | Headers HTTP, CORS, Cache |
 | **A06:2021 - Vulnerable Components** | Server header, Stack trace, Fingerprinting |
 | **A07:2021 - Auth Failures** | Brute Force, Token, Enumeração, Timing Attack |
 | **A08:2021 - Software Integrity** | JWT `none`, Mass Assignment, Race Condition |
+| **A10:2021 - Server-Side Request Forgery** | SSRF em endpoints internos, bypass de restrições |
 
 ---
 
 ## Principais comandos
 
 ```bash
-npm run test:security    # Todos os 55 cenários
-npm run test:auth        # RBAC, tokens, timing attack
-npm run test:boundary    # Payload gigante, JSON malformado, Unicode
+#  Testes de Segurança (Playwright)
+npm run test:security    # Todos os testes de segurança (55+ cenários)
+npm run test:auth        # RBAC, tokens, timing attack, brute force
+npm run test:boundary    # Payload gigante, JSON malformado, Unicode, tipos errados
+npm run test:cmd         # Injeção de comandos OS (Command Injection)
 npm run test:contract    # Validação de schema e status HTTP
 npm run test:crypto      # Senha, JWT, política de senha, HTTPS
-npm run test:idor        # Acesso indevido a recursos
+npm run test:headers     # Headers HTTP (CORS, Cache, OWASP)
+npm run test:idor        # Acesso indevido a recursos (IDOR)
 npm run test:injection   # SQLi, XSS, NoSQLi, Path Traversal
 npm run test:integrity   # JWT none, token reuso, campos calculados
-npm run test:mass        # Auto-promoção, ID customizado, tipos
+npm run test:mass        # Auto-promoção, ID customizado, tipos errados
 npm run test:outdated    # Server header, stack trace, fingerprinting
-npm run test:race        # Concorrência em compras
+npm run test:race        # Concorrência em compras (Race Condition)
 npm run test:rate-limit  # Proteção contra força bruta e DoS
-npm run test:ui          # Testes de segurança no frontend
-npm run perf:all         # Todos os cenários de performance
+npm run test:ssrf        # Server-Side Request Forgery
 
+#  Testes de UI (Frontend)
+npm run test:ui          # Testes de segurança no frontend (Juice Shop)
+
+#  OWASP ZAP (DAST)
+npm run test:zap         # Scan passivo (baseline) com OWASP ZAP
+npm run test:zap:api     # Scan ativo em APIs com OWASP ZAP
+
+#  Relatórios e Cobertura
+npm run report:allure    # Gera e abre o relatório Allure
+npm run coverage         # Executa testes com cobertura de código
+npm run test:coverage    # Mesma coisa que coverage
+
+#  Code Quality
+npm run lint             # Verifica código com ESLint
+npm run validate:env     # Valida variáveis de ambiente
+
+#  Testes de Performance (k6)
+npm run perf:redos       # ReDoS - Regex com backtracking malicioso
+npm run perf:blackfriday # Black Friday - 80% do tráfego num produto
+npm run perf:carts       # Carrinhos abandonados - criação massiva
+npm run perf:brute       # Força bruta sob carga normal
+npm run perf:payload     # Payloads progressivos (10KB a 2MB)
+npm run perf:consistency # Consistência em escrita concorrente
+npm run perf:all         # Executa TODOS os cenários de performance
+
+#  Execução Completa
+npm run test:all         # Segurança + ZAP (tudo junto)
 ```
+
 MIT License - John Weider

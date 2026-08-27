@@ -18,6 +18,8 @@
     "test:outdated": "npx playwright test --grep \"SEC-OUTDATED\"",
     "test:race": "npx playwright test --grep \"SEC-RACE\"",
     "test:rate-limit": "npx playwright test --grep \"SEC-RATE\"",
+    "test:ssrf": "npx playwright test --grep \"SEC-SSRF\"",
+    "test:cmd": "npx playwright test --grep \"SEC-CMD\"",
     "test:ui": "npx playwright test --project=ui-security",
     "test:zap": "bash zap/zap-baseline-scan.sh",
     "test:zap:api": "bash zap/zap-api-scan.sh",
