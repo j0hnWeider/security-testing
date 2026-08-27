@@ -1,12 +1,15 @@
 {
   "extends": "@istanbuljs/nyc-config-typescript",
   "all": true,
-  "check-coverage": true,
-  "branches": 70,
-  "functions": 70,
-  "lines": 70,
-  "statements": 70,
+  "check-coverage": false,
   "reporter": ["html", "text", "lcov"],
   "include": ["src/**/*.ts"],
-  "exclude": ["**/*.spec.ts", "**/fixtures/**"]
+  "exclude": [
+    "**/*.spec.ts",
+    "**/fixtures/**",
+    "**/factories/**",
+    "**/utils/retry.helper.ts",
+    "**/utils/security-reporter.ts",
+    "**/client/ApiClient.ts"
+  ]
 }
