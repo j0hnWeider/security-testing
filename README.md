@@ -28,7 +28,7 @@
 
 Este repositório é a materialização da minha forma de pensar quando o assunto é qualidade e segurança de software.
 
-Em vez de construir um projeto fictício do zero, escolhi a [**ServeRest**](https://serverest.dev) — uma API pública que simula um e-commerce real — como meu "campo de batalha". O objetivo não é apenas executar testes, mas **estruturar uma estratégia de defesa** baseada nos padrões reais de mercado (OWASP).
+Em vez de construir um projeto fictício do zero, escolhi a [**ServeRest**](https://serverest.dev)  uma API pública que simula um e-commerce real  como meu "campo de batalha". O objetivo não é apenas executar testes, mas **estruturar uma estratégia de defesa** baseada nos padrões reais de mercado (OWASP).
 
 Aqui, eu não apenas valido se a API funciona; eu valido se ela **resiste** a ataques.
 
